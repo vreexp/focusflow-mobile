@@ -220,12 +220,15 @@
         <button type="button" class="chip" data-route="random-notes">Random Note</button>
         <button type="button" class="chip" data-route="follow-ups">Follow Up</button>
       </div>
+      <div class="route-chips" id="tag-chips" style="display:none"></div>
     </form>
 
     <div class="toolbar">
       <input id="q" class="search" type="search" placeholder="Search tasks, #tags, notes, places...">
       <button id="suggest-btn" class="suggest-btn" type="button" style="display:none">Suggestions</button>
     </div>
+
+    <div id="tag-filter-bar" class="route-chips" style="display:none"></div>
 
     <div id="tabs" class="tabs"></div>
     <div id="suggestions-drawer" class="suggestions-drawer" style="display:none"></div>
@@ -442,11 +445,14 @@
   ];
   let activeTab = 'myday';
   let activeRoute = 'auto';
+  let activeTag = null;
   let showSuggestions = false;
   let lastETag = '';
   let syncing = false;
 
   const qInput = document.getElementById('q');
+  const dumpInput = document.getElementById('dump-input');
+  const tagChipsEl = document.getElementById('tag-chips');
   const tabsEl = document.getElementById('tabs');
   const listEl = document.getElementById('list');
   const suggestBtn = document.getElementById('suggest-btn');
@@ -496,7 +502,7 @@
     if (showListPill) pills.push(`<span class="pill">${esc(lname)}</span>`);
     if (isMyDay && activeTab !== 'myday') pills.push(`<span class="pill myday">My Day</span>`);
     if (it.dueDate) pills.push(`<span class="pill">Due ${esc(it.dueDate)}</span>`);
-    for (const tg of tags) pills.push(`<span class="pill tag">${esc(tg)}</span>`);
+    for (const tg of tags) pills.push(`<span class="pill tag" data-action="tag" data-tag="${esc(tg)}" title="Show tasks with this tag">${esc(tg)}</span>`);
 
     const linkBtn = firstURL ? `<a class="open-btn" href="${esc(firstURL)}" target="_blank" rel="noopener">Open</a>` : '';
     const notesHTML = it.notes ? `<div class="notes">${esc(it.notes)}</div>` : '';
@@ -577,18 +583,32 @@
       suggestDrawer.style.display = 'none';
     }
 
+    // Active #tag filter bar (tap a tag pill on a card to filter, Clear to go back)
+    const tagBar = document.getElementById('tag-filter-bar');
+    if (activeTag) {
+      tagBar.style.display = 'flex';
+      tagBar.innerHTML = `<span class="pill tag">${esc(activeTag)}</span><button type="button" class="chip" data-action="clearTag">Clear filter</button>`;
+    } else {
+      tagBar.style.display = 'none';
+      tagBar.innerHTML = '';
+    }
+
+    const scopedItems = activeTag
+      ? items.filter(it => extractTags(`${it.title || ''} ${it.notes || ''}`).some(t => t.toLowerCase() === activeTag.toLowerCase()))
+      : items;
+
     if (q) {
-      const hits = items.filter(it => {
+      const hits = scopedItems.filter(it => {
         const st = (it.steps || []).map(s => s.title).join(' ');
         return `${it.title || ''} ${it.notes || ''} ${st}`.toLowerCase().includes(q);
       });
       listEl.innerHTML = hits.length
         ? hits.map(it => renderCard(it, today, lists, true)).join('')
-        : '<div class="empty">No matching items.</div>';
+        : `<div class="empty">No matching items${activeTag ? ' with tag ' + esc(activeTag) : ''}.</div>`;
       return;
     }
 
-    const inTab = items.filter(it => matchesTab(it, activeTab, today, lists));
+    const inTab = scopedItems.filter(it => matchesTab(it, activeTab, today, lists));
     const activeItems = inTab.filter(it => !it.isCompleted);
     const doneItems = inTab.filter(it => it.isCompleted).slice(0, 25);
 
@@ -695,6 +715,59 @@
     }
   }
 
+  // --- #Tag Autocomplete in the brain-dump box ---
+  function activeTagDraft() {
+    const m = dumpInput.value.match(/#[A-Za-z0-9_]*$/);
+    return m ? m[0] : null;
+  }
+
+  function renderTagChips() {
+    const partial = activeTagDraft();
+    if (!partial) {
+      tagChipsEl.style.display = 'none';
+      tagChipsEl.innerHTML = '';
+      return;
+    }
+    const { items } = computeEffectiveState();
+    const counts = new Map();
+    const display = new Map();
+    for (const it of items) {
+      for (const tg of extractTags(`${it.title || ''} ${it.notes || ''}`)) {
+        const k = tg.toLowerCase();
+        if (!display.has(k)) display.set(k, tg);
+        counts.set(k, (counts.get(k) || 0) + 1);
+      }
+    }
+    const existing = new Set(extractTags(dumpInput.value).map(t => t.toLowerCase()));
+    const p = partial.toLowerCase();
+    const sugg = [];
+    for (const [k, n] of counts) {
+      if (k.startsWith(p) && !existing.has(k)) sugg.push({ tag: display.get(k) || k, n });
+    }
+    sugg.sort((a, b) => b.n - a.n);
+    if (!sugg.length) {
+      tagChipsEl.style.display = 'none';
+      tagChipsEl.innerHTML = '';
+      return;
+    }
+    tagChipsEl.style.display = 'flex';
+    tagChipsEl.innerHTML = sugg.slice(0, 8).map(s =>
+      `<button type="button" class="chip" data-tagfill="${esc(s.tag)}" title="Complete the tag you are typing">${esc(s.tag)}</button>`
+    ).join('');
+  }
+
+  tagChipsEl.addEventListener('click', function(e) {
+    const btn = e.target.closest('[data-tagfill]');
+    if (!btn) return;
+    const partial = activeTagDraft();
+    if (partial) {
+      dumpInput.value = dumpInput.value.slice(0, dumpInput.value.length - partial.length) + btn.dataset.tagfill + ' ';
+    }
+    renderTagChips();
+    dumpInput.focus();
+  });
+  dumpInput.addEventListener('input', renderTagChips);
+
   // --- Event Listeners ---
   document.getElementById('route-chips').addEventListener('click', function(e) {
     const btn = e.target.closest('[data-route]');
@@ -709,6 +782,7 @@
     const txt = input.value.trim();
     if (!txt) return;
     input.value = '';
+    renderTagChips();
     const id = Date.now() + '-' + Math.random().toString(36).slice(2, 8);
     enqueueOp({
       id,
@@ -751,10 +825,18 @@
       enqueueOp({ id, kind: 'toggleImportant', createdAt: new Date().toISOString(), taskID, boolValue });
     } else if (action === 'step') {
       enqueueOp({ id, kind: 'toggleStep', createdAt: new Date().toISOString(), taskID, stepID: el.dataset.step, boolValue });
+    } else if (action === 'tag') {
+      const t = el.dataset.tag;
+      activeTag = (activeTag === t) ? null : t;
+      render();
+    } else if (action === 'clearTag') {
+      activeTag = null;
+      render();
     }
   }
   listEl.addEventListener('click', handleActionClick);
   suggestDrawer.addEventListener('click', handleActionClick);
+  document.getElementById('tag-filter-bar').addEventListener('click', handleActionClick);
 
   document.getElementById('sync-btn').addEventListener('click', function() { syncNow(true); });
   window.addEventListener('online', function() { syncNow(true); });
@@ -763,6 +845,7 @@
   });
 
   render();
+  renderTagChips();
   syncNow(true);
   setInterval(function() {
     if (document.visibilityState === 'visible') syncNow(false);
