@@ -974,15 +974,29 @@
     suggestBtn.style.display = (!q && !activeTag && activeView === 'smart:myday') ? 'inline-flex' : 'none';
     suggestBtn.classList.toggle('active', showSuggestions);
 
-    // Suggestions Drawer on My Day
+    // Suggestions Drawer on My Day (Due Today first, Earlier My Day, Recently Captured, Important)
     if (!q && !activeTag && activeView === 'smart:myday' && showSuggestions) {
+      const recentCutoff = dateKeyOffset(-7);
       const candidates = items.filter(it => !it.isCompleted && it.myDayDate !== today && !String(it.id).startsWith('local-'));
-      const prevMyDay = candidates.filter(it => it.myDayDate && it.myDayDate < today);
-      const dueNow = candidates.filter(it => (!it.myDayDate || it.myDayDate >= today) && it.dueDate && it.dueDate <= today);
-      const others = candidates.filter(it => !prevMyDay.includes(it) && !dueNow.includes(it)).slice(0, 25);
+      const prevMyDay = candidates
+        .filter(it => it.myDayDate && it.myDayDate < today)
+        .sort((a, b) => (b.myDayDate || '').localeCompare(a.myDayDate || ''));
+      const dueNow = candidates
+        .filter(it => (!it.myDayDate || it.myDayDate >= today) && it.dueDate && it.dueDate <= today)
+        .sort((a, b) => (b.dueDate || '').localeCompare(a.dueDate || ''));
+      const prevSet = new Set(prevMyDay);
+      const dueSet = new Set(dueNow);
+      const recent = candidates
+        .filter(it => !prevSet.has(it) && !dueSet.has(it) && String(it.createdAt || '').slice(0, 10) >= recentCutoff)
+        .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+        .slice(0, 20);
+      const recSet = new Set(recent);
+      const important = candidates
+        .filter(it => !prevSet.has(it) && !dueSet.has(it) && !recSet.has(it) && it.isImportant)
+        .slice(0, 20);
 
       const renderGroup = (title, arr) => arr.length ? `
-        <div class="sug-title">${esc(title)}</div>
+        <div class="sug-title">${esc(title)} (${arr.length})</div>
         ${arr.map(it => `
           <div class="sug-row">
             <div style="font-size:13px;font-weight:500">${esc(it.title)}</div>
@@ -991,9 +1005,10 @@
         `).join('')}
       ` : '';
 
-      const html = renderGroup('From Earlier My Day', prevMyDay)
-        + renderGroup('Due Today & Earlier', dueNow)
-        + renderGroup('Active Tasks', others);
+      const html = renderGroup('Due & Ready', dueNow)
+        + renderGroup('From Earlier My Day', prevMyDay)
+        + renderGroup('Recently Captured', recent)
+        + renderGroup('Important', important);
       suggestDrawer.innerHTML = html || '<div style="font-size:13px;color:var(--muted)">No suggestions right now.</div>';
       suggestDrawer.style.display = 'block';
     } else {
