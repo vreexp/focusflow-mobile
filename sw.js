@@ -1,4 +1,4 @@
-const CACHE_NAME = 'focusflow-pwa-v2';
+const CACHE_NAME = 'focusflow-pwa-v3';
 const ASSETS = ['./', './index.html', './icon.png'];
 
 self.addEventListener('install', event => {
