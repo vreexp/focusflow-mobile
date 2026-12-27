@@ -82,6 +82,21 @@
   }
   .suggest-btn.active { background: rgba(251, 191, 36, 0.2); border-color: var(--amber); }
 
+  /* My Day Today / Tomorrow Segmented Bar */
+  .horizon-bar {
+    display: none; gap: 6px; background: rgba(0, 0, 0, 0.28);
+    border: 1px solid var(--border); border-radius: 12px; padding: 4px; margin-bottom: 10px;
+  }
+  .horizon-bar.show { display: flex; }
+  .horizon-btn {
+    flex: 1; background: transparent; border: 1px solid transparent; color: var(--muted);
+    border-radius: 9px; padding: 7px 10px; font-size: 13px; font-weight: 650;
+    cursor: pointer; text-align: center;
+  }
+  .horizon-btn.active {
+    background: rgba(56, 189, 248, 0.18); border-color: rgba(56, 189, 248, 0.45); color: #fff;
+  }
+
   /* Quick Brain-Dump / Add Bar */
   .dump-box {
     background: rgba(0, 0, 0, 0.32);
@@ -108,6 +123,9 @@
     padding: 4px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; cursor: pointer;
   }
   .chip.active { background: rgba(56, 189, 248, 0.18); border-color: rgba(56, 189, 248, 0.45); color: #fff; }
+  .chip.roll-highlight {
+    background: rgba(251, 191, 36, 0.18); border-color: rgba(251, 191, 36, 0.5); color: var(--amber);
+  }
 
   /* Search */
   .toolbar { display: flex; gap: 8px; margin-bottom: 10px; }
@@ -138,6 +156,23 @@
     font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase;
     letter-spacing: 0.6px; margin: 14px 2px 7px;
   }
+  .section-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    margin: 14px 2px 7px;
+  }
+  .section-head .section-label { margin: 0; }
+  .roll-btn {
+    background: rgba(251, 191, 36, 0.16); border: 1px solid rgba(251, 191, 36, 0.42);
+    color: var(--amber); border-radius: 999px; padding: 2px 8px; font-size: 11px;
+    font-weight: 700; cursor: pointer; white-space: nowrap;
+  }
+  .roll-btn:active { opacity: 0.8; }
+  .roll-all-btn {
+    background: rgba(56, 189, 248, 0.16); border: 1px solid rgba(56, 189, 248, 0.42);
+    color: var(--cyan); border-radius: 999px; padding: 4px 10px; font-size: 11px;
+    font-weight: 700; cursor: pointer; white-space: nowrap;
+  }
+  .roll-all-btn:active { opacity: 0.8; }
   .card {
     background: var(--card); border: 1px solid var(--border);
     border-radius: 14px; padding: 11px 12px; margin-bottom: 8px;
@@ -320,6 +355,11 @@
         <button id="suggest-btn" class="suggest-btn" type="button" style="display:none">Suggestions</button>
       </div>
 
+      <div id="myday-horizon-bar" class="horizon-bar" role="tablist" aria-label="My Day horizon">
+        <button type="button" class="horizon-btn active" data-horizon="today" role="tab">Today (0)</button>
+        <button type="button" class="horizon-btn" data-horizon="tomorrow" role="tab">Tomorrow (0)</button>
+      </div>
+
       <form class="dump-box" id="dump-form">
         <div class="dump-row">
           <input id="dump-input" class="dump-input" type="text" placeholder="+ Add a task — paste a link, type #tags..." autocomplete="off">
@@ -328,6 +368,7 @@
         <div class="route-chips" id="route-chips">
           <button type="button" class="chip active" data-route="auto">Auto-Route</button>
           <button type="button" class="chip" data-route="myday">My Day</button>
+          <button type="button" class="chip" data-route="myday-tomorrow">Tomorrow</button>
           <button type="button" class="chip" data-route="tasks">Tasks</button>
           <button type="button" class="chip" data-route="random-notes">Random Note</button>
           <button type="button" class="chip" data-route="follow-ups">Follow Up</button>
@@ -589,6 +630,7 @@
             listID = 'random-notes';
           }
         }
+        const targetDay = (op.textValue && op.textValue.trim()) ? op.textValue.trim() : today;
         items.unshift({
           id: 'local-' + op.id,
           listID,
@@ -596,7 +638,7 @@
           notes: '',
           isCompleted: false,
           isImportant: imp,
-          myDayDate: myDay ? today : null,
+          myDayDate: myDay ? targetDay : null,
           dueDate: null,
           recurrence: null,
           createdAt: op.createdAt,
@@ -615,7 +657,8 @@
         if (op.kind === 'toggleComplete') {
           it.isCompleted = !!op.boolValue;
         } else if (op.kind === 'toggleMyDay') {
-          it.myDayDate = op.boolValue ? today : null;
+          const targetDay = (op.textValue && op.textValue.trim()) ? op.textValue.trim() : today;
+          it.myDayDate = op.boolValue ? targetDay : null;
         } else if (op.kind === 'toggleImportant') {
           it.isImportant = !!op.boolValue;
         } else if (op.kind === 'editTitle' && op.textValue) {
@@ -647,6 +690,7 @@
 
   // --- UI State ---
   let activeView = 'smart:myday'; // smart:myday | smart:important | smart:planned | smart:all | smart:completed | list:<id>
+  let myDayMode = 'today'; // 'today' | 'tomorrow'
   let activeRoute = 'auto';
   let activeTag = null;
   let showSuggestions = false;
@@ -661,6 +705,7 @@
   const listEl = document.getElementById('list');
   const suggestBtn = document.getElementById('suggest-btn');
   const suggestDrawer = document.getElementById('suggestions-drawer');
+  const myDayHorizonBar = document.getElementById('myday-horizon-bar');
   const syncDot = document.getElementById('sync-dot');
   const syncLabel = document.getElementById('sync-label');
   const viewTitleEl = document.getElementById('view-title');
@@ -702,13 +747,24 @@
   const checkSVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
 
   function matchesView(it, view, today) {
-    if (view === 'smart:myday') return it.myDayDate === today;
+    if (view === 'smart:myday') {
+      const targetDay = myDayMode === 'tomorrow' ? dateKeyOffset(1) : today;
+      return it.myDayDate === targetDay;
+    }
     if (view === 'smart:important') return !!it.isImportant && !it.isCompleted;
     if (view === 'smart:planned') return !!it.dueDate && !it.isCompleted;
     if (view === 'smart:all') return !it.isCompleted;
     if (view === 'smart:completed') return !!it.isCompleted;
     if (view.startsWith('list:')) return it.listID === view.slice(5);
     return true;
+  }
+
+  function updateDumpPlaceholder() {
+    const stagingTomorrow = activeRoute === 'myday-tomorrow'
+      || (activeRoute === 'auto' && !activeTag && activeView === 'smart:myday' && myDayMode === 'tomorrow');
+    dumpInput.placeholder = stagingTomorrow
+      ? "+ Stage for Tomorrow's My Day — paste a link, type #tags..."
+      : '+ Add a task — paste a link, type #tags...';
   }
 
   function renderDrawer(items, lists, today) {
@@ -766,16 +822,23 @@
     const tags = extractTags(`${it.title || ''} ${it.notes || ''}`);
     const urls = extractURLs(`${it.title || ''} ${it.notes || ''}`);
     const firstURL = urls[0] || '';
+    const tmrKey = dateKeyOffset(1);
     const isMyDay = it.myDayDate === today;
+    const isTmrMyDay = it.myDayDate === tmrKey;
     const lname = listNameFor(it.listID, lists);
     const attCount = (it.attachments || []).length;
+    const canMutate = !String(it.id).startsWith('local-');
 
     const pills = [];
     if (showListPill) pills.push(`<span class="pill">${esc(lname)}</span>`);
-    if (isMyDay && activeView !== 'smart:myday') pills.push(`<span class="pill myday">My Day</span>`);
+    if (isMyDay && !(activeView === 'smart:myday' && myDayMode === 'today')) pills.push(`<span class="pill myday">My Day</span>`);
+    if (isTmrMyDay && !(activeView === 'smart:myday' && myDayMode === 'tomorrow')) pills.push(`<span class="pill myday">Tomorrow's My Day</span>`);
     if (it.dueDate) {
       const overdue = !it.isCompleted && it.dueDate < today;
       pills.push(`<span class="pill ${overdue ? 'overdue' : ''}">${overdue ? 'Overdue · ' : ''}${esc(formatFriendlyDate(it.dueDate, today))}</span>`);
+      if (overdue && canMutate) {
+        pills.push(`<button type="button" class="roll-btn" data-action="rollToday" data-task="${esc(it.id)}">Roll to Today</button>`);
+      }
     }
     if (it.recurrence) pills.push(`<span class="pill">${esc(recurrenceLabel(it.recurrence))}</span>`);
     if (it.steps && it.steps.length) {
@@ -789,7 +852,6 @@
       pills.push(`<span class="pill tag" data-action="tag" data-tag="${esc(tg)}">${esc(tg)}</span>`);
     }
 
-    const canMutate = !String(it.id).startsWith('local-');
     const linkBtn = firstURL ? `<a class="open-btn" href="${esc(firstURL)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Open</a>` : '';
 
     return `
@@ -839,6 +901,8 @@
 
     const isMyDay = it.myDayDate === today;
     const tmrKey = dateKeyOffset(1);
+    const isTmrMyDay = it.myDayDate === tmrKey;
+    const isOverdue = !it.isCompleted && !!it.dueDate && it.dueDate < today;
     const nextWkKey = dateKeyOffset(7);
     const recPreset = recurrencePresetKey(it.recurrence);
     const urls = extractURLs(`${it.title || ''} ${it.notes || ''}`);
@@ -884,17 +948,25 @@
       <div class="detail-card">
         <div class="detail-row">
           <span>My Day</span>
-          <button type="button" class="chip ${isMyDay ? 'active' : ''}" data-detail-myday="${isMyDay ? '0' : '1'}">
+          <button type="button" class="chip ${isMyDay ? 'active' : ''}" data-detail-myday="${isMyDay ? '0' : '1'}" data-detail-myday-date="${today}">
             ${isMyDay ? 'Added to My Day' : 'Add to My Day'}
+          </button>
+        </div>
+
+        <div class="detail-row">
+          <span>Tomorrow's My Day</span>
+          <button type="button" class="chip ${isTmrMyDay ? 'active' : ''}" data-detail-myday="${isTmrMyDay ? '0' : '1'}" data-detail-myday-date="${tmrKey}">
+            ${isTmrMyDay ? 'Added to Tomorrow' : 'Add to Tomorrow'}
           </button>
         </div>
 
         <div class="detail-row" style="flex-direction:column;align-items:stretch;gap:8px">
           <div style="display:flex;justify-content:space-between;align-items:center">
             <span>Due Date</span>
-            <span style="font-size:13px;color:${it.dueDate ? 'var(--cyan)' : 'var(--muted)'}">${it.dueDate ? esc(formatFriendlyDate(it.dueDate, today)) : 'None'}</span>
+            <span style="font-size:13px;color:${isOverdue ? 'var(--amber)' : it.dueDate ? 'var(--cyan)' : 'var(--muted)'}">${it.dueDate ? (isOverdue ? 'Overdue · ' : '') + esc(formatFriendlyDate(it.dueDate, today)) : 'None'}</span>
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+            ${isOverdue ? `<button type="button" class="chip roll-highlight" data-detail-due="${today}">Roll to Today</button>` : ''}
             <button type="button" class="chip ${it.dueDate === today ? 'active' : ''}" data-detail-due="${today}">Today</button>
             <button type="button" class="chip ${it.dueDate === tmrKey ? 'active' : ''}" data-detail-due="${tmrKey}">Tomorrow</button>
             <button type="button" class="chip ${it.dueDate === nextWkKey ? 'active' : ''}" data-detail-due="${nextWkKey}">Next Week</button>
@@ -946,6 +1018,7 @@
     if (selectedTaskID) return;
 
     const q = qInput.value.trim().toLowerCase();
+    const tmrKey = dateKeyOffset(1);
 
     // Update View Title & Subtitle
     if (activeTag) {
@@ -953,7 +1026,9 @@
       viewSubEl.textContent = 'Filtered by tag';
     } else if (activeView === 'smart:myday') {
       viewTitleEl.textContent = 'My Day';
-      viewSubEl.textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+      viewSubEl.textContent = myDayMode === 'tomorrow'
+        ? 'Staging ' + formatFriendlyDate(tmrKey, today) + ' · Auto-activates at 00:00'
+        : new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
     } else if (activeView === 'smart:important') {
       viewTitleEl.textContent = 'Important';
       viewSubEl.textContent = 'Starred tasks';
@@ -971,14 +1046,38 @@
       viewSubEl.textContent = '';
     }
 
-    suggestBtn.style.display = (!q && !activeTag && activeView === 'smart:myday') ? 'inline-flex' : 'none';
+    updateDumpPlaceholder();
+
+    const showMyDayControls = !q && !activeTag && activeView === 'smart:myday';
+    myDayHorizonBar.classList.toggle('show', showMyDayControls);
+    if (showMyDayControls) {
+      const todayCount = items.filter(it => !it.isCompleted && it.myDayDate === today).length;
+      const tmrCount = items.filter(it => !it.isCompleted && it.myDayDate === tmrKey).length;
+      myDayHorizonBar.innerHTML = `
+        <button type="button" class="horizon-btn ${myDayMode === 'today' ? 'active' : ''}" data-horizon="today" role="tab" aria-selected="${myDayMode === 'today'}">Today (${todayCount})</button>
+        <button type="button" class="horizon-btn ${myDayMode === 'tomorrow' ? 'active' : ''}" data-horizon="tomorrow" role="tab" aria-selected="${myDayMode === 'tomorrow'}">Tomorrow (${tmrCount})</button>
+      `;
+    }
+
+    suggestBtn.style.display = showMyDayControls ? 'inline-flex' : 'none';
     suggestBtn.classList.toggle('active', showSuggestions);
 
     // Suggestions Drawer on My Day
-    if (!q && !activeTag && activeView === 'smart:myday' && showSuggestions) {
-      const candidates = items.filter(it => !it.isCompleted && it.myDayDate !== today && !String(it.id).startsWith('local-'));
-      const prevMyDay = candidates.filter(it => it.myDayDate && it.myDayDate < today);
-      const dueNow = candidates.filter(it => (!it.myDayDate || it.myDayDate >= today) && it.dueDate && it.dueDate <= today);
+    if (showMyDayControls && showSuggestions) {
+      const targetSugDay = myDayMode === 'tomorrow' ? tmrKey : today;
+      const candidates = items.filter(it => {
+        if (it.isCompleted || String(it.id).startsWith('local-')) return false;
+        if (myDayMode === 'tomorrow') {
+          return it.myDayDate !== tmrKey && !(it.myDayDate && it.myDayDate > tmrKey);
+        }
+        return it.myDayDate !== today && !(it.myDayDate && it.myDayDate > today);
+      });
+      const prevMyDay = myDayMode === 'tomorrow'
+        ? candidates.filter(it => it.myDayDate && it.myDayDate <= today)
+        : candidates.filter(it => it.myDayDate && it.myDayDate < today);
+      const dueNow = myDayMode === 'tomorrow'
+        ? candidates.filter(it => !prevMyDay.includes(it) && it.dueDate && it.dueDate <= tmrKey)
+        : candidates.filter(it => (!it.myDayDate || it.myDayDate >= today) && it.dueDate && it.dueDate <= today);
       const others = candidates.filter(it => !prevMyDay.includes(it) && !dueNow.includes(it)).slice(0, 25);
 
       const renderGroup = (title, arr) => arr.length ? `
@@ -986,13 +1085,13 @@
         ${arr.map(it => `
           <div class="sug-row">
             <div style="font-size:13px;font-weight:500">${esc(it.title)}</div>
-            <button type="button" class="sug-add" data-action="myday" data-task="${esc(it.id)}" data-next="1">+</button>
+            <button type="button" class="sug-add" data-action="myday" data-task="${esc(it.id)}" data-next="1" data-day="${esc(targetSugDay)}">+</button>
           </div>
         `).join('')}
       ` : '';
 
-      const html = renderGroup('From Earlier My Day', prevMyDay)
-        + renderGroup('Due Today & Earlier', dueNow)
+      const html = renderGroup(myDayMode === 'tomorrow' ? 'From Today & Earlier My Day' : 'From Earlier My Day', prevMyDay)
+        + renderGroup(myDayMode === 'tomorrow' ? 'Due Through Tomorrow' : 'Due Today & Earlier', dueNow)
         + renderGroup('Active Tasks', others);
       suggestDrawer.innerHTML = html || '<div style="font-size:13px;color:var(--muted)">No suggestions right now.</div>';
       suggestDrawer.style.display = 'block';
@@ -1035,11 +1134,19 @@
       const dueTmr = planned.filter(it => it.dueDate === tmr);
       const later = planned.filter(it => it.dueDate > tmr).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
 
+      const hasMutableOverdue = earlier.some(it => !String(it.id).startsWith('local-'));
+      const earlierHTML = earlier.length
+        ? `<div class="section-head">
+             <div class="section-label">Earlier (${earlier.length})</div>
+             ${hasMutableOverdue ? '<button type="button" class="roll-all-btn" data-action="rollAllOverdue">Roll All to Today</button>' : ''}
+           </div>` + earlier.map(it => renderCard(it, today, lists, true)).join('')
+        : '';
+
       const section = (label, arr) => arr.length
         ? `<div class="section-label">${esc(label)} (${arr.length})</div>` + arr.map(it => renderCard(it, today, lists, true)).join('')
         : '';
 
-      const html = section('Earlier', earlier) + section('Today', dueToday) + section('Tomorrow', dueTmr) + section('Later', later);
+      const html = earlierHTML + section('Today', dueToday) + section('Tomorrow', dueTmr) + section('Later', later);
       listEl.innerHTML = html || '<div class="empty">Nothing planned yet.</div>';
       return;
     }
@@ -1058,7 +1165,12 @@
     const doneItems = inView.filter(it => it.isCompleted).slice(0, 25);
 
     if (!activeItems.length && !doneItems.length) {
-      listEl.innerHTML = `<div class="empty">${activeView === 'smart:myday' ? 'Nothing on My Day yet. Tap Suggestions or add a task.' : 'Nothing in this list right now.'}</div>`;
+      const emptyMsg = activeView === 'smart:myday'
+        ? (myDayMode === 'tomorrow'
+          ? 'Nothing staged for Tomorrow yet. Tap Suggestions or add a task.'
+          : 'Nothing on My Day yet. Tap Suggestions or add a task.')
+        : 'Nothing in this list right now.';
+      listEl.innerHTML = `<div class="empty">${emptyMsg}</div>`;
       return;
     }
 
@@ -1255,11 +1367,19 @@
   });
 
   // --- Capture Events ---
+  myDayHorizonBar.addEventListener('click', function(e) {
+    const btn = e.target.closest('[data-horizon]');
+    if (!btn) return;
+    myDayMode = btn.dataset.horizon === 'tomorrow' ? 'tomorrow' : 'today';
+    render();
+  });
+
   document.getElementById('route-chips').addEventListener('click', function(e) {
     const btn = e.target.closest('[data-route]');
     if (!btn) return;
     activeRoute = btn.dataset.route;
     document.querySelectorAll('[data-route]').forEach(el => el.classList.toggle('active', el === btn));
+    updateDumpPlaceholder();
   });
 
   document.getElementById('dump-form').addEventListener('submit', function(e) {
@@ -1269,9 +1389,15 @@
     dumpInput.value = '';
     renderTagChips();
     const inExplicitList = activeView.startsWith('list:') ? activeView.slice(5) : null;
-    const targetListID = (activeRoute === 'auto' || activeRoute === 'myday') ? inExplicitList : activeRoute;
-    const addToMyDay = (activeRoute === 'myday') || (activeRoute === 'auto' && activeView === 'smart:myday');
-    enqueueOp({
+    const isTomorrowRoute = activeRoute === 'myday-tomorrow'
+      || (activeRoute === 'auto' && activeView === 'smart:myday' && myDayMode === 'tomorrow');
+    const targetListID = (activeRoute === 'auto' || activeRoute === 'myday' || activeRoute === 'myday-tomorrow')
+      ? inExplicitList
+      : activeRoute;
+    const addToMyDay = isTomorrowRoute
+      || (activeRoute === 'myday')
+      || (activeRoute === 'auto' && activeView === 'smart:myday');
+    const op = {
       id: newOpID(),
       kind: 'createItem',
       createdAt: new Date().toISOString(),
@@ -1279,7 +1405,11 @@
       targetListID,
       addToMyDay,
       isImportant: activeView === 'smart:important'
-    });
+    };
+    if (isTomorrowRoute) {
+      op.textValue = dateKeyOffset(1);
+    }
+    enqueueOp(op);
   });
 
   suggestBtn.addEventListener('click', function() {
@@ -1309,9 +1439,31 @@
     if (action === 'complete') {
       enqueueOp({ id: newOpID(), kind: 'toggleComplete', createdAt: new Date().toISOString(), taskID, boolValue });
     } else if (action === 'myday') {
-      enqueueOp({ id: newOpID(), kind: 'toggleMyDay', createdAt: new Date().toISOString(), taskID, boolValue });
+      const dayKey = el.dataset.day || todayKeyLocal();
+      enqueueOp({ id: newOpID(), kind: 'toggleMyDay', createdAt: new Date().toISOString(), taskID, boolValue, textValue: dayKey });
     } else if (action === 'star') {
       enqueueOp({ id: newOpID(), kind: 'toggleImportant', createdAt: new Date().toISOString(), taskID, boolValue });
+    } else if (action === 'rollToday') {
+      if (!taskID || String(taskID).startsWith('local-')) return;
+      enqueueOp({ id: newOpID(), kind: 'setDueDate', createdAt: new Date().toISOString(), taskID, dueDate: todayKeyLocal() });
+    } else if (action === 'rollAllOverdue') {
+      const { today, items } = computeEffectiveState();
+      const overdueItems = items.filter(it => !it.isCompleted && it.dueDate && it.dueDate < today && !String(it.id).startsWith('local-'));
+      if (!overdueItems.length) return;
+      const nowISO = new Date().toISOString();
+      for (const it of overdueItems) {
+        pendingOps.push({
+          id: newOpID(),
+          kind: 'setDueDate',
+          createdAt: nowISO,
+          taskID: it.id,
+          dueDate: today,
+          uploaded: false
+        });
+      }
+      savePendingOps();
+      render();
+      syncNow(false);
     } else if (action === 'tag') {
       const t = el.dataset.tag;
       activeTag = (activeTag === t) ? null : t;
@@ -1362,7 +1514,8 @@
     }
     const myDayBtn = e.target.closest('[data-detail-myday]');
     if (myDayBtn) {
-      enqueueOp({ id: newOpID(), kind: 'toggleMyDay', createdAt: new Date().toISOString(), taskID, boolValue: myDayBtn.dataset.detailMyday === '1' });
+      const dayKey = myDayBtn.dataset.detailMydayDate || todayKeyLocal();
+      enqueueOp({ id: newOpID(), kind: 'toggleMyDay', createdAt: new Date().toISOString(), taskID, boolValue: myDayBtn.dataset.detailMyday === '1', textValue: dayKey });
       return;
     }
     const dueBtn = e.target.closest('[data-detail-due]');
